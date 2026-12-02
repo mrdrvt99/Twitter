@@ -265,7 +265,7 @@ jobs:
 
   update-altstore:
     name: Update AltStore Source
-    needs: build
+    needs: [build, release]
     runs-on: ubuntu-latest
     if: ${{ inputs.create_release }}
     permissions:
