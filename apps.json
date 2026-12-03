@@ -31,7 +31,8 @@
           "keychain-access-groups",
           "com.apple.developer.siri",
           "com.apple.developer.usernotifications.time-sensitive",
-          "com.apple.developer.usernotifications.communication"
+          "com.apple.developer.usernotifications.communication",
+          "get-task-allow"
         ],
         "privacy": {}
       },
@@ -69,7 +70,8 @@
           "keychain-access-groups",
           "com.apple.developer.siri",
           "com.apple.developer.usernotifications.time-sensitive",
-          "com.apple.developer.usernotifications.communication"
+          "com.apple.developer.usernotifications.communication",
+          "get-task-allow"
         ],
         "privacy": {}
       },
