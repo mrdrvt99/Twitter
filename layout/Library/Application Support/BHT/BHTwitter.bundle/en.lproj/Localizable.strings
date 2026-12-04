@@ -235,6 +235,9 @@
 
 "MODERN_SETTINGS_EXPERIMENTAL_TITLE" = "Labs";
 "MODERN_SETTINGS_EXPERIMENTAL_SUBTITLE" = "Try features we're currently testing.";
+"WIDE_TIMELINE_MARGINS_TITLE" = "Wide timeline margins";
+"WIDE_TIMELINE_MARGINS_DETAIL" = "Adds space on both sides of posts on the unfolded iPhone Duo. Turn off to use the full width. Requires a restart.";
+"WIDE_TIMELINE_MARGINS_RESTART_ALERT_MESSAGE" = "Restart the app to apply the timeline margin setting.";
 "REPLY_IN_WEBVIEW_TITLE" = "Reply in web view";
 "REPLY_IN_WEBVIEW_DETAIL" = "Fallback if replies fail to send. Replies on x.com instead of in the app.";
 "LIQUID_GLASS_TITLE" = "Enable Liquid Glass";
@@ -336,6 +339,11 @@
 "PASSWORD_LABEL" = "Password";
 "LOG_IN_ACTION_LABEL" = "Log in";
 "LOG_IN_TITLE" = "Log in";
+"WEB_LOGIN_FINISH_ACTION" = "Finish login";
+"WEB_LOGIN_NOT_READY_TITLE" = "Couldn't finish login";
+"WEB_LOGIN_SESSION_NOT_READY_MESSAGE" = "Your login session isn't ready yet. Finish signing in on this page, then tap Finish login again.";
+"WEB_LOGIN_ACCOUNT_NOT_READY_MESSAGE" = "You're signed in, but your account details aren't ready yet. Open your home timeline in this window, wait for it to load, then tap Finish login again.";
+"WEB_LOGIN_HANDOFF_FAILED_MESSAGE" = "Your login session was found, but the app couldn't add your account. Tap Finish login to try again.";
 "LEGACY_LOGIN_CLASSES_MISSING_MESSAGE" = "Login classes missing.";
 "LEGACY_LOGIN_BUILD_COMMAND_FAILED_MESSAGE" = "Could not build command.";
 "LEGACY_LOGIN_CRASH_AVOIDED_TITLE" = "Crash avoided";
