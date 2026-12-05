@@ -104,6 +104,9 @@ def build_source(releases):
             "versions": unique,
         })
 
+    if not apps:
+        raise SystemExit("No matching releases found, apps.json left unchanged")
+
     source = {
         "name": "NeoFreeBird",
         "identifier": "com.mrdrvt99.twitter",
