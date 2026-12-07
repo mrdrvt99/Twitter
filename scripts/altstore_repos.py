@@ -1,13 +1,20 @@
 import json
 import os
 import re
+import tempfile
+import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 OWNER = "mrdrvt99"
 REPO = "Twitter"
-RAW_BASE = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/v7"
+BRANCH = "v7"
+RAW_BASE = f"https://raw.githubusercontent.com/{OWNER}/{REPO}/{BRANCH}"
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
+API_URL = f"https://api.github.com/repos/{OWNER}/{REPO}/releases"
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / "apps.json"
 
 TWEAKS = [
     {"key": "sideloaded", "label": "Sideloaded", "dev": "NeoFreeBird", "bundle_suffix": "sideloaded"},
@@ -25,18 +32,73 @@ COMMON_ENTITLEMENTS = [
     "get-task-allow",
 ]
 
+ASSET_RE = re.compile(
+    r"_(?P<tweak_version>\d+(?:\.\d+)*)_"
+    r"(?P<app_version>\d+(?:\.\d+)*)"
+    r"\.(?P<extension>ipa|tipa)$",
+    re.IGNORECASE,
+)
+
+
+def parse_date(value):
+    if not value:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def atomic_write(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(path)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+
 
 def fetch_releases():
     releases = []
     page = 1
     while True:
-        url = f"https://api.github.com/repos/{OWNER}/{REPO}/releases?per_page=100&page={page}"
-        req = urllib.request.Request(url)
-        req.add_header("Accept", "application/vnd.github+json")
+        request = urllib.request.Request(
+            f"{API_URL}?per_page=100&page={page}",
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "AltStore-Source-Generator",
+                "X-GitHub-Api-Version": "2022-11-28",
+            },
+        )
         if GITHUB_TOKEN:
-            req.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
-        with urllib.request.urlopen(req) as resp:
-            batch = json.loads(resp.read().decode("utf-8"))
+            request.add_header("Authorization", f"Bearer {GITHUB_TOKEN}")
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                batch = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"GitHub API returned HTTP {error.code}: {detail}") from error
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"GitHub API connection failed: {error.reason}") from error
+        except json.JSONDecodeError as error:
+            raise RuntimeError("GitHub API returned invalid JSON") from error
+
+        if not isinstance(batch, list):
+            raise RuntimeError("Unexpected GitHub releases API response")
+
         releases.extend(batch)
         if len(batch) < 100:
             break
@@ -44,52 +106,84 @@ def fetch_releases():
     return releases
 
 
-def extract_version(filename: str, tag_name: str) -> str:
-    m = re.search(r"_(\d+\.\d+(?:\.\d+)*)_", filename)
-    if m:
-        return m.group(1)
-    m = re.search(r"v?(\d+\.\d+(?:\.\d+)*)", tag_name)
-    return m.group(1) if m else "1.0.0"
+def collect_versions(tweak, releases):
+    found = []
+    expected_prefix = f"https://github.com/{OWNER}/{REPO}/releases/download/"
+
+    for release in releases:
+        if release.get("draft"):
+            continue
+
+        for asset in release.get("assets", []):
+            filename = asset.get("name", "")
+            if "-dup" in filename.lower():
+                continue
+
+            lower_name = filename.lower()
+            if not lower_name.endswith((".ipa", ".tipa")):
+                continue
+            if tweak["key"] not in lower_name:
+                continue
+
+            match = ASSET_RE.search(filename)
+            if not match:
+                continue
+
+            download_url = asset.get("browser_download_url", "")
+            size = asset.get("size")
+            date_value = (
+                asset.get("updated_at")
+                or release.get("published_at")
+                or release.get("created_at")
+            )
+
+            if not download_url.startswith(expected_prefix):
+                continue
+            if not isinstance(size, int) or size <= 0 or not date_value:
+                continue
+
+            tweak_version = match.group("tweak_version")
+            app_version = match.group("app_version")
+            version_id = f"{tweak_version}-X{app_version}"
+
+            found.append({
+                "version": version_id,
+                "date": date_value,
+                "localizedDescription": (
+                    f"NeoFreeBird {tweak_version} "
+                    f"({tweak['label']}, X {app_version})"
+                ),
+                "downloadURL": download_url,
+                "size": size,
+                "minOSVersion": "15.0",
+                "_identity": (tweak_version, app_version, match.group("extension").lower()),
+            })
+
+    found.sort(key=lambda item: parse_date(item["date"]), reverse=True)
+
+    unique = []
+    seen = set()
+    for item in found:
+        identity = item.pop("_identity")
+        if identity in seen:
+            continue
+        seen.add(identity)
+        unique.append(item)
+
+    return unique
 
 
 def build_source(releases):
     apps = []
 
     for tweak in TWEAKS:
-        versions = []
-        for rel in releases:
-            if rel.get("draft"):
-                continue
-            tag = rel.get("tag_name", "")
-            for asset in rel.get("assets", []):
-                name = asset.get("name", "")
-                if not (name.endswith(".ipa") or name.endswith(".tipa")):
-                    continue
-                if tweak["key"] not in name.lower():
-                    continue
+        versions = collect_versions(tweak, releases)
+        if not versions:
+            raise RuntimeError(
+                f"No matching {tweak['label']} assets found; apps.json was not changed"
+            )
 
-                ver = extract_version(name, tag)
-                date_str = asset.get("updated_at") or rel.get("published_at")
-                versions.append({
-                    "version": ver,
-                    "date": date_str,
-                    "localizedDescription": f"NeoFreeBird {ver} ({tweak['label']})",
-                    "downloadURL": asset["browser_download_url"],
-                    "size": asset["size"],
-                    "minOSVersion": "15.0",
-                })
-
-        seen = set()
-        unique = []
-        for v in sorted(versions, key=lambda x: x["date"], reverse=True):
-            if v["version"] not in seen:
-                seen.add(v["version"])
-                unique.append(v)
-
-        if not unique:
-            continue
-
-        latest = unique[0]
+        latest = versions[0]
         apps.append({
             "name": f"NeoFreeBird ({tweak['label']})",
             "bundleIdentifier": f"com.atebits.Tweetie2.{tweak['bundle_suffix']}",
@@ -109,11 +203,9 @@ def build_source(releases):
                 "entitlements": COMMON_ENTITLEMENTS,
                 "privacy": {},
             },
-            "versions": unique,
+            "versions": versions,
         })
-
-    if not apps:
-        raise SystemExit("No matching releases found, apps.json left unchanged")
+        print(f"[{tweak['label']}] {len(versions)} version(s); latest {latest['version']}")
 
     source = {
         "name": "NeoFreeBird",
@@ -127,8 +219,22 @@ def build_source(releases):
         "apps": apps,
         "news": [],
     }
-    Path("apps.json").write_text(json.dumps(source, indent=2) + "\n", encoding="utf-8")
+
+    content = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
+    json.loads(content)
+    atomic_write(OUTPUT, content)
+
+
+def main():
+    releases = fetch_releases()
+    if not releases:
+        raise RuntimeError("No published GitHub releases were found")
+    build_source(releases)
+    print("Twitter AltStore source generated successfully")
 
 
 if __name__ == "__main__":
-    build_source(fetch_releases())
+    try:
+        main()
+    except (RuntimeError, OSError, ValueError) as error:
+        raise SystemExit(f"ERROR: {error}")
