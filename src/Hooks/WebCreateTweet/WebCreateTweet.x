@@ -1,5 +1,7 @@
 #import "WebCreateTweet.h"
 #import "../HookHelpers.h"
+#import "DeferredResume.h"
+#import "TweetResponse.h"
 
 %hook T1WebViewController
 - (id)initWithRootURL:(NSURL*)rootURL
@@ -56,34 +58,67 @@
 }
 %end
 
+// Adapt web mutation responses before TNL hands them to the native GraphQL decoder.
+%hook TNLResponseInfo
+
+- (instancetype)initWithFinalURLRequest:(NSURLRequest*)request
+                            URLResponse:(NSURLResponse*)response
+                                 source:(NSInteger)source
+                                   data:(NSData*)data
+                     temporarySavedFile:(id)temporarySavedFile {
+    return %orig(request, response, source, BHTAdaptWebTweetResponse(data, request.URL), temporarySavedFile);
+}
+
+%end
+
 %hook NSURLSessionTask
 - (void)resume {
     BHTPrepareWebTaskForResume(self);
-    %orig;
+    if (!BHTHandleDeferredResume(self, ^{ %orig; })) {
+        %orig;
+    }
+}
+
+- (void)suspend {
+    if (!BHTHandleDeferredSuspend(self)) {
+        %orig;
+    }
 }
 %end
 
 %hook NSURLSession
 
 - (NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionDataTask* task = %orig(outgoing ?: request);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
 
 - (NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request
                            completionHandler:(id)completionHandler {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionDataTask* task = %orig(outgoing ?: request, completionHandler);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
 
 - (NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request
                                     delegate:(id)delegate {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionDataTask* task = %orig(outgoing ?: request, delegate);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
@@ -91,29 +126,45 @@
 - (NSURLSessionDataTask*)dataTaskWithRequest:(NSURLRequest*)request
                                     delegate:(id)delegate
                                delegateQueue:(NSOperationQueue*)delegateQueue {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionDataTask* task = %orig(outgoing ?: request, delegate, delegateQueue);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
 
 - (NSURLSessionUploadTask*)uploadTaskWithRequest:(NSURLRequest*)request fromData:(NSData*)bodyData {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionUploadTask* task = %orig(outgoing ?: request, bodyData);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
 
 - (NSURLSessionUploadTask*)uploadTaskWithRequest:(NSURLRequest*)request fromFile:(NSURL*)fileURL {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionUploadTask* task = %orig(outgoing ?: request, fileURL);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }
 
 - (NSURLSessionUploadTask*)uploadTaskWithStreamedRequest:(NSURLRequest*)request {
-    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request);
+    BOOL shouldWait = NO;
+    NSMutableURLRequest* outgoing = BHTWebRequestFromNativeSend(request, &shouldWait);
     NSURLSessionUploadTask* task = %orig(outgoing ?: request);
+    if (shouldWait) {
+        BHTDeferWebRewrite(task, request);
+    }
     BHTWatchCreateTweetTask(task, outgoing);
     return task;
 }

@@ -1,8 +1,8 @@
 #import "WebCreateTweetInternal.h"
 
-static NSString* const WebQueryIDDefaultsKey = @"nfb_createtweet_queryid";
-static NSString* WebCreateTweetQueryID = @"vwzfnq1lLOa1Nfx7htM2mw";
-static NSString* const WebCreateNoteTweetQueryID = @"SZfgMjZCY6hPBEzJ4h0K9Q";
+// Keep these web operation IDs authoritative for request rewriting and XTID prewarming.
+static NSString* const WebCreateTweetQueryID = @"l4hk8uVGvR-a8kzQ4nOhPA";
+static NSString* const WebCreateNoteTweetQueryID = @"seOZkIS8AysCGfPo6yYPVA";
 
 // MARK: - Session state
 
@@ -229,9 +229,7 @@ void webLoginDidCaptureCookies(NSString* userID, __unused NSString* username,
 }
 
 NSString* BHTCreateTweetPath(void) {
-    @synchronized(accountCacheLock()) {
-        return [NSString stringWithFormat:@"/i/api/graphql/%@/CreateTweet", WebCreateTweetQueryID];
-    }
+    return [NSString stringWithFormat:@"/i/api/graphql/%@/CreateTweet", WebCreateTweetQueryID];
 }
 
 NSString* BHTCreateNoteTweetPath(void) {
@@ -250,14 +248,6 @@ void prewarmWebCookiesIfNeeded(void) {
     if (!haveCookieLogin && !BHTNativeCreateTweetInterceptEnabled() &&
         ![BHTSettings boolForKey:@"show_account_location"]) {
         return;
-    }
-
-    NSString* savedQueryID =
-        [[NSUserDefaults standardUserDefaults] stringForKey:WebQueryIDDefaultsKey];
-    if (savedQueryID.length) {
-        @synchronized(accountCacheLock()) {
-            WebCreateTweetQueryID = [savedQueryID copy];
-        }
     }
 
     BHTRefreshWebCookiesViaWebView();
@@ -385,6 +375,22 @@ static NSString* fetchCt0Sync(NSString* authToken, NSString* expectedUserID) {
     return fetcher.ct0;
 }
 
+// Cache only. needsFetch is set when there's an auth_token but its ct0 still has to be fetched.
+BOOL BHTCachedWebCredentials(NSString* userID, NSString** outAuthToken, NSString** outCt0, BOOL* needsFetch) {
+    @synchronized(accountCacheLock()) {
+        NSDictionary* cached = cachedAccountPair(userID);
+        NSString* authToken = cached[@"auth_token"] ?: authTokenForUserID(userID);
+        if (!authToken.length) return NO;
+        if (![cached[@"auth_token"] length] || ![cached[@"ct0"] length]) {
+            *needsFetch = YES;
+            return NO;
+        }
+        if (outAuthToken) *outAuthToken = cached[@"auth_token"];
+        if (outCt0) *outCt0 = cached[@"ct0"];
+        return YES;
+    }
+}
+
 BOOL BHTResolveWebCredentials(NSString* userID, NSString** outAuthToken, NSString** outCt0) {
     static NSMutableDictionary<NSString*, dispatch_group_t>* refreshes;
     static dispatch_once_t onceToken;
@@ -495,19 +501,9 @@ NSDictionary* BHTCachedWebSessionForAccount(id account) {
     return BHTCachedWebSessionForUserID(userIDStringForAccount(account));
 }
 
-// Query IDs and credential snapshots share the account-cache lock.
 NSString* BHTCurrentWebUserID(void) {
     @synchronized(accountCacheLock()) {
         return userIDFromTwid(WebTwid);
-    }
-}
-
-void BHTUpdateCreateTweetQueryID(NSString* queryID) {
-    @synchronized(accountCacheLock()) {
-        if (queryID.length && ![queryID isEqualToString:WebCreateTweetQueryID]) {
-            WebCreateTweetQueryID = [queryID copy];
-            [[NSUserDefaults standardUserDefaults] setObject:queryID forKey:WebQueryIDDefaultsKey];
-        }
     }
 }
 

@@ -11,8 +11,8 @@ NSDictionary* BHTCurrentWebSessionCookies(void);
 NSDictionary* BHTCachedWebSessionForUserID(NSString* userID);
 NSString* BHTCurrentWebUserID(void);
 BOOL BHTResolveWebCredentials(NSString* userID, NSString** authToken, NSString** ct0);
+BOOL BHTCachedWebCredentials(NSString* userID, NSString** authToken, NSString** ct0, BOOL* needsFetch);
 void BHTInvalidateWebCredentials(NSString* userID, NSURLRequest* request);
-void BHTUpdateCreateTweetQueryID(NSString* queryID);
 NSString* BHTCreateTweetPath(void);
 NSString* BHTCreateNoteTweetPath(void);
 
@@ -20,4 +20,5 @@ void BHTRefreshWebCookiesViaWebView(void);
 void BHTSeedWebSessionCookies(WKHTTPCookieStore* store,
                               NSDictionary<NSString*, NSString*>* pairs,
                               void (^done)(void));
-NSString* BHTTransactionIDForRequest(NSURLRequest* request);
+// With shouldWait set, never waits: returns nil and sets *shouldWait if it would have.
+NSString* BHTTransactionIDForRequest(NSURLRequest* request, BOOL* shouldWait);
