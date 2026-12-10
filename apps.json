@@ -15,11 +15,11 @@
       "subtitle": "NeoFreeBird + Sideloaded",
       "localizedDescription": "NeoFreeBird pre-patched for Sideloaded.",
       "category": "social",
-      "version": "7.4.0-X12.51",
-      "versionDate": "2026-12-09T23:21:38Z",
-      "versionDescription": "NeoFreeBird 7.4.0 (Sideloaded, X 12.51)",
-      "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.4.0/NeoFreeBird-X-sideloaded_7.4.0_12.51.ipa",
-      "size": 295262269,
+      "version": "7.4.1-X12.51",
+      "versionDate": "2026-12-10T11:22:16Z",
+      "versionDescription": "NeoFreeBird 7.4.1 (Sideloaded, X 12.51)",
+      "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.4.1/NeoFreeBird-X-sideloaded_7.4.1_12.51.ipa",
+      "size": 295263115,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Twitter/v7/assets/Twitter.png",
       "tintColor": "1DA1F2",
       "screenshotURLs": [],
@@ -38,6 +38,14 @@
       },
       "versions": [
         {
+          "version": "7.4.1-X12.51",
+          "date": "2026-12-10T11:22:16Z",
+          "localizedDescription": "NeoFreeBird 7.4.1 (Sideloaded, X 12.51)",
+          "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.4.1/NeoFreeBird-X-sideloaded_7.4.1_12.51.ipa",
+          "size": 295263115,
+          "minOSVersion": "15.0"
+        },
+        {
           "version": "7.4.0-X12.51",
           "date": "2026-12-09T23:21:38Z",
           "localizedDescription": "NeoFreeBird 7.4.0 (Sideloaded, X 12.51)",
@@ -55,7 +63,7 @@
       "localizedDescription": "NeoFreeBird pre-patched for TrollStore.",
       "category": "social",
       "version": "7.4.1-X12.51",
-      "versionDate": "2026-12-10T11:12:05Z",
+      "versionDate": "2026-12-10T11:22:15Z",
       "versionDescription": "NeoFreeBird 7.4.1 (TrollStore, X 12.51)",
       "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.4.1/NeoFreeBird-X-trollstore_7.4.1_12.51.tipa",
       "size": 295306200,
@@ -78,7 +86,7 @@
       "versions": [
         {
           "version": "7.4.1-X12.51",
-          "date": "2026-12-10T11:12:05Z",
+          "date": "2026-12-10T11:22:15Z",
           "localizedDescription": "NeoFreeBird 7.4.1 (TrollStore, X 12.51)",
           "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.4.1/NeoFreeBird-X-trollstore_7.4.1_12.51.tipa",
           "size": 295306200,
