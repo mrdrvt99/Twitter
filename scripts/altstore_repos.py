@@ -16,20 +16,39 @@ API_URL = f"https://api.github.com/repos/{OWNER}/{REPO}/releases"
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "apps.json"
 
-TWEAKS = [
-    {"key": "sideloaded", "label": "Sideloaded", "dev": "NeoFreeBird", "bundle_suffix": "sideloaded"},
-    {"key": "trollstore", "label": "TrollStore", "dev": "NeoFreeBird", "bundle_suffix": "trollstore"},
-]
-
-COMMON_ENTITLEMENTS = [
-    "aps-environment",
-    "com.apple.developer.associated-domains",
-    "com.apple.security.application-groups",
-    "keychain-access-groups",
-    "com.apple.developer.siri",
-    "com.apple.developer.usernotifications.time-sensitive",
-    "com.apple.developer.usernotifications.communication",
-    "get-task-allow",
+VARIANTS = [
+    {
+        "deploy": "sideloaded",
+        "deploy_label": "Sideloaded",
+        "branding": "X",
+        "branding_label": "X",
+        "bundle_suffix": "sideloaded.x",
+        "extension": "ipa",
+    },
+    {
+        "deploy": "sideloaded",
+        "deploy_label": "Sideloaded",
+        "branding": "Twitter",
+        "branding_label": "Twitter",
+        "bundle_suffix": "sideloaded.twitter",
+        "extension": "ipa",
+    },
+    {
+        "deploy": "trollstore",
+        "deploy_label": "TrollStore",
+        "branding": "X",
+        "branding_label": "X",
+        "bundle_suffix": "trollstore.x",
+        "extension": "tipa",
+    },
+    {
+        "deploy": "trollstore",
+        "deploy_label": "TrollStore",
+        "branding": "Twitter",
+        "branding_label": "Twitter",
+        "bundle_suffix": "trollstore.twitter",
+        "extension": "tipa",
+    },
 ]
 
 ASSET_RE = re.compile(
@@ -95,10 +114,8 @@ def fetch_releases():
             raise RuntimeError(f"GitHub API connection failed: {error.reason}") from error
         except json.JSONDecodeError as error:
             raise RuntimeError("GitHub API returned invalid JSON") from error
-
         if not isinstance(batch, list):
             raise RuntimeError("Unexpected GitHub releases API response")
-
         releases.extend(batch)
         if len(batch) < 100:
             break
@@ -106,27 +123,25 @@ def fetch_releases():
     return releases
 
 
-def collect_versions(tweak, releases):
+def collect_versions(variant, releases):
     found = []
     expected_prefix = f"https://github.com/{OWNER}/{REPO}/releases/download/"
+    expected_marker = f"-{variant['branding'].lower()}-{variant['deploy']}_"
 
     for release in releases:
         if release.get("draft"):
             continue
-
         for asset in release.get("assets", []):
             filename = asset.get("name", "")
-            if "-dup" in filename.lower():
-                continue
-
             lower_name = filename.lower()
-            if not lower_name.endswith((".ipa", ".tipa")):
+            if "-dup" in lower_name:
                 continue
-            if tweak["key"] not in lower_name:
+            if not lower_name.endswith(f".{variant['extension']}"):
                 continue
-
+            if expected_marker not in lower_name:
+                continue
             match = ASSET_RE.search(filename)
-            if not match:
+            if not match or match.group("extension").lower() != variant["extension"]:
                 continue
 
             download_url = asset.get("browser_download_url", "")
@@ -136,7 +151,6 @@ def collect_versions(tweak, releases):
                 or release.get("published_at")
                 or release.get("created_at")
             )
-
             if not download_url.startswith(expected_prefix):
                 continue
             if not isinstance(size, int) or size <= 0 or not date_value:
@@ -144,14 +158,12 @@ def collect_versions(tweak, releases):
 
             tweak_version = match.group("tweak_version")
             app_version = match.group("app_version")
-            version_id = f"{tweak_version}-X{app_version}"
-
             found.append({
-                "version": version_id,
+                "version": f"{tweak_version}-{variant['branding']}-{app_version}",
                 "date": date_value,
                 "localizedDescription": (
                     f"NeoFreeBird {tweak_version} "
-                    f"({tweak['label']}, X {app_version})"
+                    f"({variant['deploy_label']}, {variant['branding_label']} {app_version})"
                 ),
                 "downloadURL": download_url,
                 "size": size,
@@ -160,7 +172,6 @@ def collect_versions(tweak, releases):
             })
 
     found.sort(key=lambda item: parse_date(item["date"]), reverse=True)
-
     unique = []
     seen = set()
     for item in found:
@@ -169,27 +180,30 @@ def collect_versions(tweak, releases):
             continue
         seen.add(identity)
         unique.append(item)
-
     return unique
 
 
 def build_source(releases):
     apps = []
-
-    for tweak in TWEAKS:
-        versions = collect_versions(tweak, releases)
+    for variant in VARIANTS:
+        versions = collect_versions(variant, releases)
         if not versions:
-            raise RuntimeError(
-                f"No matching {tweak['label']} assets found; apps.json was not changed"
-            )
-
+            if variant["branding"] == "X":
+                raise RuntimeError(
+                    f"No matching X {variant['deploy_label']} assets found; apps.json was not changed"
+                )
+            print(f"[{variant['branding_label']} / {variant['deploy_label']}] no assets found; skipping")
+            continue
         latest = versions[0]
+        app_name = f"NeoFreeBird {variant['branding_label']} ({variant['deploy_label']})"
         apps.append({
-            "name": f"NeoFreeBird ({tweak['label']})",
-            "bundleIdentifier": f"com.atebits.Tweetie2.{tweak['bundle_suffix']}",
-            "developerName": tweak["dev"],
-            "subtitle": f"NeoFreeBird + {tweak['label']}",
-            "localizedDescription": f"NeoFreeBird pre-patched for {tweak['label']}.",
+            "name": app_name,
+            "bundleIdentifier": f"com.atebits.Tweetie2.{variant['bundle_suffix']}",
+            "developerName": "NeoFreeBird",
+            "subtitle": f"NeoFreeBird {variant['branding_label']} for {variant['deploy_label']}",
+            "localizedDescription": (
+                f"NeoFreeBird {variant['branding_label']} build for {variant['deploy_label']}."
+            ),
             "category": "social",
             "version": latest["version"],
             "versionDate": latest["date"],
@@ -200,26 +214,37 @@ def build_source(releases):
             "tintColor": "1DA1F2",
             "screenshotURLs": [],
             "appPermissions": {
-                "entitlements": COMMON_ENTITLEMENTS,
+                "entitlements": [
+                    "aps-environment",
+                    "com.apple.developer.associated-domains",
+                    "com.apple.security.application-groups",
+                    "keychain-access-groups",
+                    "com.apple.developer.siri",
+                    "com.apple.developer.usernotifications.time-sensitive",
+                    "com.apple.developer.usernotifications.communication",
+                    "get-task-allow",
+                ],
                 "privacy": {},
             },
             "versions": versions,
         })
-        print(f"[{tweak['label']}] {len(versions)} version(s); latest {latest['version']}")
+        print(
+            f"[{variant['branding_label']} / {variant['deploy_label']}] "
+            f"{len(versions)} version(s); latest {latest['version']}"
+        )
 
     source = {
         "name": "NeoFreeBird",
         "identifier": "com.mrdrvt99.twitter",
         "apiVersion": "v2",
         "subtitle": "Twitter / X with NeoFreeBird",
-        "description": "AltStore/SideStore/Feather source for NeoFreeBird (sideloaded + TrollStore).",
+        "description": "AltStore/SideStore/Feather source for NeoFreeBird X and Twitter builds.",
         "iconURL": f"{RAW_BASE}/assets/Twitter.png",
         "website": f"https://github.com/{OWNER}/{REPO}",
         "sourceURL": f"{RAW_BASE}/apps.json",
         "apps": apps,
         "news": [],
     }
-
     content = json.dumps(source, indent=2, ensure_ascii=False) + "\n"
     json.loads(content)
     atomic_write(OUTPUT, content)
