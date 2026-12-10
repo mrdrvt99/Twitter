@@ -1,5 +1,4 @@
 name: Build Tweak
-
 on:
   workflow_dispatch:
     inputs:
@@ -19,8 +18,8 @@ on:
         required: true
         type: string
       twitter_branding:
-        description: "Set app name to Twitter (IPA builds only)"
-        default: false
+        description: "Also build Twitter-branded IPA variants"
+        default: true
         required: false
         type: boolean
       resource_pack_url:
@@ -34,22 +33,21 @@ on:
         required: false
         type: string
       create_release:
-        description: "Create a published release (Public)"
+        description: "Create or replace assets in a published release"
         default: true
         required: false
         type: boolean
       upload_artifact:
-        description: "Upload packages as artifacts (Public)"
+        description: "Upload packages as artifacts"
         default: false
         required: false
         type: boolean
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-packages:
     name: Build (${{ matrix.deploy_format }})
     runs-on: xcode-27
     permissions:
@@ -57,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        deploy_format: [rootfull, rootless, sideloaded, trollstore]
+        deploy_format: [rootfull, rootless]
 
     steps:
       - name: Hide Sensitive Inputs
@@ -69,15 +67,143 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: main
-          ref: ${{ github.event.inputs.commit_id || github.ref }}
+          ref: ${{ inputs.commit_id || github.ref }}
           submodules: recursive
 
       - name: Install Dependencies
         run: brew install make dpkg ldid
 
       - name: Add GNU Make to PATH
+        run: echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Download Theos
+        uses: actions/checkout@v7
+        with:
+          repository: theos/theos
+          ref: master
+          path: theos
+          submodules: recursive
+
+      - name: iOS SDK Caching
+        id: SDK
+        uses: actions/cache@v6
+        with:
+          path: theos/sdks/iPhoneOS${{ inputs.sdk_version }}.sdk
+          key: iOS-${{ inputs.sdk_version }}-SDK-v2
+
+      - name: Download iOS SDK
+        if: steps.SDK.outputs.cache-hit != 'true'
         run: |
-          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs ios-sdks
+          cd ios-sdks
+          git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk"
+          git checkout
+          if [[ ! -d "iPhoneOS${SDK_VERSION}.sdk" ]]; then
+            echo "::error::iPhoneOS${SDK_VERSION}.sdk was not found in xybp888/iOS-SDKs"
+            exit 1
+          fi
+          mkdir -p "${THEOS}/sdks"
+          mv "iPhoneOS${SDK_VERSION}.sdk" "${THEOS}/sdks/"
+        env:
+          THEOS: ${{ github.workspace }}/theos
+          SDK_VERSION: ${{ inputs.sdk_version }}
+
+      - name: Patch upstream TARGET
+        run: |
+          sed -i '' "s/iphone:clang:16\.5:/iphone:clang:${SDK_VERSION}:/" main/deps/zxPluginsInject/upstream/Makefile
+        env:
+          SDK_VERSION: ${{ inputs.sdk_version }}
+
+      - name: Get Tweak Info
+        id: tweak_info
+        run: |
+          TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
+          TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+          echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Compute ffmpeg Cache Key
+        id: ffmpeg-key
+        run: echo "key=ffmpeg-stack-sdk$(xcrun --sdk iphoneos --show-sdk-version)-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: ffmpeg Stack Caching
+        uses: actions/cache@v6
+        with:
+          path: |
+            ffmpeg-build
+            main/deps/ffmpeg-kit-next/build
+          key: ${{ steps.ffmpeg-key.outputs.key }}
+
+      - name: Build Package
+        run: |
+          cd "${{ github.workspace }}/main"
+          sed -i '' "s/^TARGET.*$/TARGET := iphone:clang:${{ inputs.sdk_version }}:${{ inputs.target_version }}/" Makefile
+          ./build.sh --${{ matrix.deploy_format }}
+        env:
+          THEOS: ${{ github.workspace }}/theos
+          BUILD_DIR: ${{ github.workspace }}/ffmpeg-build
+
+      - name: Rename DEB to include format
+        run: |
+          FILE=$(ls -t main/packages/*.deb 2>/dev/null | head -n1)
+          if [[ -z "$FILE" ]]; then
+            echo "::error::No DEB package was produced"
+            exit 1
+          fi
+          BASE=$(basename "$FILE")
+          mv "$FILE" "main/packages/${BASE%.deb}_${{ matrix.deploy_format }}.deb"
+
+      - name: Pass package name
+        id: package_name
+        run: echo "package=$(basename "$(ls -t main/packages/*.deb | head -n1)")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Artifact
+        if: inputs.upload_artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tweak_info.outputs.name }}_${{ steps.tweak_info.outputs.version }}_${{ matrix.deploy_format }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Release Staging Artifact
+        if: inputs.create_release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.deploy_format }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
+          retention-days: 1
+          if-no-files-found: error
+
+  sideloaded:
+    name: Build Sideloaded (${{ matrix.branding }})
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branding: ${{ fromJSON(inputs.twitter_branding && '["X","Twitter"]' || '["X"]') }}
+
+    steps:
+      - name: Hide Sensitive Inputs
+        uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          exclude_inputs: sdk_version,target_version,twitter_branding,resource_pack_url,commit_id,create_release,upload_artifact
+
+      - name: Checkout Main
+        uses: actions/checkout@v7
+        with:
+          path: main
+          ref: ${{ inputs.commit_id || github.ref }}
+          submodules: recursive
+
+      - name: Install Dependencies
+        run: brew install make dpkg ldid
+
+      - name: Add GNU Make to PATH
+        run: echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
 
       - name: Download Theos
         uses: actions/checkout@v7
@@ -88,7 +214,6 @@ jobs:
           submodules: recursive
 
       - name: Install cyan
-        if: matrix.deploy_format == 'sideloaded' || matrix.deploy_format == 'trollstore'
         run: pip install https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
 
       - name: iOS SDK Caching
@@ -117,8 +242,7 @@ jobs:
 
       - name: Patch upstream TARGET
         run: |
-          sed -i '' "s/iphone:clang:16\.5:/iphone:clang:${SDK_VERSION}:/" \
-            main/deps/zxPluginsInject/upstream/Makefile
+          sed -i '' "s/iphone:clang:16\.5:/iphone:clang:${SDK_VERSION}:/" main/deps/zxPluginsInject/upstream/Makefile
         env:
           SDK_VERSION: ${{ inputs.sdk_version }}
 
@@ -129,32 +253,31 @@ jobs:
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "$TWEAK_NAME $TWEAK_VERSION"
 
       - name: Prepare X IPA
-        if: matrix.deploy_format == 'sideloaded' || matrix.deploy_format == 'trollstore'
         id: x_version
         run: |
+          mkdir -p main/packages main/tmp
           wget "$IPA_URL" --no-verbose -O main/packages/com.atebits.Tweetie2.ipa
           unzip -q main/packages/com.atebits.Tweetie2.ipa -d main/tmp
-          X_VERSION=$(grep -A 1 '<key>CFBundleShortVersionString</key>' main/tmp/Payload/Twitter.app/Info.plist |
-            grep '<string>' | awk -F'[><]' '{print $3}')
+          X_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' main/tmp/Payload/Twitter.app/Info.plist)
+          if [[ -z "$X_VERSION" ]]; then
+            echo "::error::Could not read the X app version"
+            exit 1
+          fi
           echo "version=${X_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "$X_VERSION"
         env:
           IPA_URL: ${{ inputs.decrypted_ipa_url }}
 
       - name: Prepare Image Pack
-        if: inputs.resource_pack_url != '' && (matrix.deploy_format == 'sideloaded' || matrix.deploy_format == 'trollstore')
-        run: |
-          wget "$IMAGE_URL" --no-verbose -O main/resource-pack.zip
+        if: inputs.resource_pack_url != ''
+        run: wget "$IMAGE_URL" --no-verbose -O main/resource-pack.zip
         env:
           IMAGE_URL: ${{ inputs.resource_pack_url }}
 
       - name: Compute ffmpeg Cache Key
         id: ffmpeg-key
-        run: |
-          echo "key=ffmpeg-stack-sdk$(xcrun --sdk iphoneos --show-sdk-version)-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=ffmpeg-stack-sdk$(xcrun --sdk iphoneos --show-sdk-version)-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: ffmpeg Stack Caching
         uses: actions/cache@v6
@@ -166,65 +289,219 @@ jobs:
 
       - name: Build Package
         run: |
-          cd ${{ github.workspace }}/main
+          cd "${{ github.workspace }}/main"
           sed -i '' "s/^TARGET.*$/TARGET := iphone:clang:${{ inputs.sdk_version }}:${{ inputs.target_version }}/" Makefile
-          ./build.sh --${{ matrix.deploy_format }}
+          ./build.sh --sideloaded
         env:
           THEOS: ${{ github.workspace }}/theos
           BUILD_DIR: ${{ github.workspace }}/ffmpeg-build
 
       - name: Rebrand IPA
-        if: (matrix.deploy_format == 'sideloaded' || matrix.deploy_format == 'trollstore') && (inputs.twitter_branding || inputs.resource_pack_url != '')
+        if: matrix.branding == 'Twitter' || inputs.resource_pack_url != ''
         run: |
-          cd ${{ github.workspace }}/main
+          cd "${{ github.workspace }}/main"
           IMAGE_FLAG=""
-          if [ -f resource-pack.zip ]; then IMAGE_FLAG="--resource-pack resource-pack.zip"; fi
-          ./rebrand.sh${{ inputs.twitter_branding && ' --twitter-branding' || '' }} $IMAGE_FLAG \
-            "packages/$(ls -t packages | head -n1)"
+          if [[ -f resource-pack.zip ]]; then IMAGE_FLAG="--resource-pack resource-pack.zip"; fi
+          BRANDING_FLAG=""
+          if [[ "${{ matrix.branding }}" == "Twitter" ]]; then BRANDING_FLAG="--twitter-branding"; fi
+          ./rebrand.sh $BRANDING_FLAG $IMAGE_FLAG "packages/$(basename "$(ls -t packages/*.ipa | head -n1)")"
 
-      - name: Rename IPA to include IPA version
-        if: matrix.deploy_format == 'sideloaded' || matrix.deploy_format == 'trollstore'
+      - name: Rename IPA
         run: |
-          mv "main/packages/$(ls -t main/packages | head -n1)" \
-             "main/packages/${{ steps.tweak_info.outputs.name }}-${BRANDING}-${{ matrix.deploy_format }}_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.${IPA_EXT}"
-        env:
-          IPA_EXT: ${{ matrix.deploy_format == 'trollstore' && 'tipa' || 'ipa' }}
-          BRANDING: ${{ inputs.twitter_branding && 'Twitter' || 'X' }}
-
-      - name: Rename DEB to include format
-        if: matrix.deploy_format == 'rootfull' || matrix.deploy_format == 'rootless'
-        run: |
-          FILE=$(ls -t main/packages | head -n1)
-          mv "main/packages/${FILE}" \
-             "main/packages/${FILE%.deb}_${{ matrix.deploy_format }}.deb"
+          FILE=$(ls -t main/packages/*.ipa 2>/dev/null | head -n1)
+          if [[ -z "$FILE" ]]; then
+            echo "::error::No IPA package was produced"
+            exit 1
+          fi
+          mv "$FILE" "main/packages/${{ steps.tweak_info.outputs.name }}-${{ matrix.branding }}-sideloaded_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.ipa"
 
       - name: Pass package name
         id: package_name
-        run: |
-          echo "package=$(ls -t main/packages | head -n1)" >> "$GITHUB_OUTPUT"
+        run: echo "package=$(basename "$(ls -t main/packages/*.ipa | head -n1)")" >> "$GITHUB_OUTPUT"
 
       - name: Upload Artifact
-        if: ${{ inputs.upload_artifact }}
+        if: inputs.upload_artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ steps.tweak_info.outputs.name }}_${{ steps.tweak_info.outputs.version }}_${{ matrix.deploy_format }}
-          path: ${{ github.workspace }}/main/packages/${{ steps.package_name.outputs.package }}
+          name: ${{ steps.tweak_info.outputs.name }}_${{ steps.tweak_info.outputs.version }}_sideloaded_${{ matrix.branding }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
           archive: false
           if-no-files-found: error
 
       - name: Upload Release Staging Artifact
-        if: ${{ inputs.create_release }}
+        if: inputs.create_release
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.deploy_format }}
-          path: ${{ github.workspace }}/main/packages/${{ steps.package_name.outputs.package }}
+          name: release-sideloaded-${{ matrix.branding }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
+          retention-days: 1
+          if-no-files-found: error
+
+  trollstore:
+    name: Build TrollStore (${{ matrix.branding }})
+    runs-on: xcode-27
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        branding: ${{ fromJSON(inputs.twitter_branding && '["X","Twitter"]' || '["X"]') }}
+        
+    steps:
+      - name: Hide Sensitive Inputs
+        uses: levibostian/action-hide-sensitive-inputs@v1
+        with:
+          exclude_inputs: sdk_version,target_version,twitter_branding,resource_pack_url,commit_id,create_release,upload_artifact
+
+      - name: Checkout Main
+        uses: actions/checkout@v7
+        with:
+          path: main
+          ref: ${{ inputs.commit_id || github.ref }}
+          submodules: recursive
+
+      - name: Install Dependencies
+        run: brew install make dpkg ldid
+
+      - name: Add GNU Make to PATH
+        run: echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: Download Theos
+        uses: actions/checkout@v7
+        with:
+          repository: theos/theos
+          ref: master
+          path: theos
+          submodules: recursive
+
+      - name: Install cyan
+        run: pip install https://github.com/asdfzxcvbn/pyzule-rw/archive/main.zip
+
+      - name: iOS SDK Caching
+        id: SDK
+        uses: actions/cache@v6
+        with:
+          path: theos/sdks/iPhoneOS${{ inputs.sdk_version }}.sdk
+          key: iOS-${{ inputs.sdk_version }}-SDK-v2
+
+      - name: Download iOS SDK
+        if: steps.SDK.outputs.cache-hit != 'true'
+        run: |
+          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs ios-sdks
+          cd ios-sdks
+          git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk"
+          git checkout
+          if [[ ! -d "iPhoneOS${SDK_VERSION}.sdk" ]]; then
+            echo "::error::iPhoneOS${SDK_VERSION}.sdk was not found in xybp888/iOS-SDKs"
+            exit 1
+          fi
+          mkdir -p "${THEOS}/sdks"
+          mv "iPhoneOS${SDK_VERSION}.sdk" "${THEOS}/sdks/"
+        env:
+          THEOS: ${{ github.workspace }}/theos
+          SDK_VERSION: ${{ inputs.sdk_version }}
+
+      - name: Patch upstream TARGET
+        run: |
+          sed -i '' "s/iphone:clang:16\.5:/iphone:clang:${SDK_VERSION}:/" main/deps/zxPluginsInject/upstream/Makefile
+        env:
+          SDK_VERSION: ${{ inputs.sdk_version }}
+
+      - name: Get Tweak Info
+        id: tweak_info
+        run: |
+          TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
+          TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+          echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare X IPA
+        id: x_version
+        run: |
+          mkdir -p main/packages main/tmp
+          wget "$IPA_URL" --no-verbose -O main/packages/com.atebits.Tweetie2.ipa
+          unzip -q main/packages/com.atebits.Tweetie2.ipa -d main/tmp
+          X_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' main/tmp/Payload/Twitter.app/Info.plist)
+          if [[ -z "$X_VERSION" ]]; then
+            echo "::error::Could not read the X app version"
+            exit 1
+          fi
+          echo "version=${X_VERSION}" >> "$GITHUB_OUTPUT"
+        env:
+          IPA_URL: ${{ inputs.decrypted_ipa_url }}
+
+      - name: Prepare Image Pack
+        if: inputs.resource_pack_url != ''
+        run: wget "$IMAGE_URL" --no-verbose -O main/resource-pack.zip
+        env:
+          IMAGE_URL: ${{ inputs.resource_pack_url }}
+
+      - name: Compute ffmpeg Cache Key
+        id: ffmpeg-key
+        run: echo "key=ffmpeg-stack-sdk$(xcrun --sdk iphoneos --show-sdk-version)-$(git -C main rev-parse --short HEAD:deps/ffmpeg-kit-next/upstream)-${{ hashFiles('main/deps/ffmpeg-kit-next/build-ffmpeg.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: ffmpeg Stack Caching
+        uses: actions/cache@v6
+        with:
+          path: |
+            ffmpeg-build
+            main/deps/ffmpeg-kit-next/build
+          key: ${{ steps.ffmpeg-key.outputs.key }}
+
+      - name: Build Package
+        run: |
+          cd "${{ github.workspace }}/main"
+          sed -i '' "s/^TARGET.*$/TARGET := iphone:clang:${{ inputs.sdk_version }}:${{ inputs.target_version }}/" Makefile
+          ./build.sh --trollstore
+        env:
+          THEOS: ${{ github.workspace }}/theos
+          BUILD_DIR: ${{ github.workspace }}/ffmpeg-build
+
+      - name: Rebrand IPA
+        if: matrix.branding == 'Twitter' || inputs.resource_pack_url != ''
+        run: |
+          cd "${{ github.workspace }}/main"
+          IMAGE_FLAG=""
+          if [[ -f resource-pack.zip ]]; then IMAGE_FLAG="--resource-pack resource-pack.zip"; fi
+          BRANDING_FLAG=""
+          if [[ "${{ matrix.branding }}" == "Twitter" ]]; then BRANDING_FLAG="--twitter-branding"; fi
+          ./rebrand.sh $BRANDING_FLAG $IMAGE_FLAG "packages/$(basename "$(ls -t packages/*.tipa | head -n1)")"
+
+      - name: Rename TIPA
+        run: |
+          FILE=$(ls -t main/packages/*.tipa 2>/dev/null | head -n1)
+          if [[ -z "$FILE" ]]; then
+            echo "::error::No TIPA package was produced"
+            exit 1
+          fi
+          mv "$FILE" "main/packages/${{ steps.tweak_info.outputs.name }}-${{ matrix.branding }}-trollstore_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.tipa"
+
+      - name: Pass package name
+        id: package_name
+        run: echo "package=$(basename "$(ls -t main/packages/*.tipa | head -n1)")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Artifact
+        if: inputs.upload_artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.tweak_info.outputs.name }}_${{ steps.tweak_info.outputs.version }}_trollstore_${{ matrix.branding }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Release Staging Artifact
+        if: inputs.create_release
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-trollstore-${{ matrix.branding }}
+          path: main/packages/${{ steps.package_name.outputs.package }}
           retention-days: 1
           if-no-files-found: error
 
   release:
     name: Create Release
-    if: ${{ !cancelled() && inputs.create_release }}
-    needs: build
+    needs: [build-packages, sideloaded, trollstore]
+    if: ${{ always() && inputs.create_release && needs.build-packages.result == 'success' && needs.sideloaded.result == 'success' && needs.trollstore.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -234,7 +511,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: main
-          ref: ${{ github.event.inputs.commit_id || github.ref }}
+          ref: ${{ inputs.commit_id || github.ref }}
           sparse-checkout: control
           sparse-checkout-cone-mode: false
 
@@ -245,7 +522,6 @@ jobs:
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "$TWEAK_NAME $TWEAK_VERSION"
 
       - name: Download all packages
         uses: actions/download-artifact@v8
@@ -254,38 +530,30 @@ jobs:
           merge-multiple: true
           path: release-files
 
-      - name: List release files
+      - name: Validate release files
         run: |
-          ls -la release-files
-          if [[ -z "$(ls -A release-files)" ]]; then
+          find release-files -maxdepth 1 -type f -print
+          if [[ -z "$(find release-files -maxdepth 1 -type f -print -quit)" ]]; then
             echo "::error::No packages were staged for release"
             exit 1
           fi
 
-      - name: Remove old assets
+      - name: Remove old package assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.tweak_info.outputs.version }}
-          PREFIX: ${{ steps.tweak_info.outputs.name }}-${{ inputs.twitter_branding && 'Twitter' || 'X' }}-
         run: |
-          release_id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate |
-            jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | .id' | head -n1)"
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
           if [[ -z "$release_id" ]]; then
-            echo "No existing release for $TAG"
             exit 0
           fi
-
-          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --paginate |
-            jq -r --arg p "$PREFIX" '.[]
-              | select(.name | startswith($p))
-              | select((.name | endswith(".ipa")) or (.name | endswith(".tipa")))
-              | .id' |
+          gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --paginate --jq '.[] | select(.name | test("\\.(ipa|tipa|deb)$"; "i")) | .id' |
           while read -r asset_id; do
-            echo "Deleting old asset $asset_id"
+            [[ -z "$asset_id" ]] && continue
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$asset_id"
           done
 
-      - name: Create Release
+      - name: Create or update Release
         uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -293,16 +561,17 @@ jobs:
           tag_name: v${{ steps.tweak_info.outputs.version }}
           name: v${{ steps.tweak_info.outputs.version }} - ${{ steps.tweak_info.outputs.name }}
           files: release-files/*
-          target_commitish: ${{ github.event.inputs.commit_id || github.sha }}
+          target_commitish: ${{ inputs.commit_id || github.sha }}
           draft: false
 
   update-altstore:
     name: Update AltStore Source
-    needs: [build, release]
+    needs: [build-packages, sideloaded, trollstore, release]
+    if: ${{ always() && inputs.create_release && needs.build-packages.result == 'success' && needs.sideloaded.result == 'success' && needs.trollstore.result == 'success' && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
-    if: ${{ !cancelled() && inputs.create_release && needs.release.result == 'success' }}
     permissions:
       contents: write
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -326,7 +595,6 @@ jobs:
           git add apps.json
           if ! git diff --cached --quiet; then
             git commit -m "chore(altstore): update NeoFreeBird source"
-            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
             git pull --rebase origin v7
             git push origin HEAD:v7
           else
