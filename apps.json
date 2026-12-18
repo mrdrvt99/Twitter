@@ -16,10 +16,10 @@
       "localizedDescription": "NeoFreeBird X build for Sideloaded.",
       "category": "social",
       "version": "7.5.0-X-12.53",
-      "versionDate": "2026-12-18T02:12:51Z",
+      "versionDate": "2026-12-18T11:00:33Z",
       "versionDescription": "NeoFreeBird 7.5.0 (Sideloaded, X 12.53)",
       "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-X-sideloaded_7.5.0_12.53.ipa",
-      "size": 307139576,
+      "size": 307140456,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Twitter/v7/assets/Twitter.png",
       "tintColor": "1DA1F2",
       "screenshotURLs": [],
@@ -39,10 +39,10 @@
       "versions": [
         {
           "version": "7.5.0-X-12.53",
-          "date": "2026-12-18T02:12:51Z",
+          "date": "2026-12-18T11:00:33Z",
           "localizedDescription": "NeoFreeBird 7.5.0 (Sideloaded, X 12.53)",
           "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-X-sideloaded_7.5.0_12.53.ipa",
-          "size": 307139576,
+          "size": 307140456,
           "minOSVersion": "15.0"
         },
         {
@@ -79,10 +79,10 @@
       "localizedDescription": "NeoFreeBird Twitter build for Sideloaded.",
       "category": "social",
       "version": "7.5.0-Twitter-12.53",
-      "versionDate": "2026-12-18T02:12:49Z",
+      "versionDate": "2026-12-18T11:00:33Z",
       "versionDescription": "NeoFreeBird 7.5.0 (Sideloaded, Twitter 12.53)",
       "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-Twitter-sideloaded_7.5.0_12.53.ipa",
-      "size": 307139851,
+      "size": 307140412,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Twitter/v7/assets/Twitter.png",
       "tintColor": "1DA1F2",
       "screenshotURLs": [],
@@ -102,10 +102,10 @@
       "versions": [
         {
           "version": "7.5.0-Twitter-12.53",
-          "date": "2026-12-18T02:12:49Z",
+          "date": "2026-12-18T11:00:33Z",
           "localizedDescription": "NeoFreeBird 7.5.0 (Sideloaded, Twitter 12.53)",
           "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-Twitter-sideloaded_7.5.0_12.53.ipa",
-          "size": 307139851,
+          "size": 307140412,
           "minOSVersion": "15.0"
         },
         {
@@ -126,10 +126,10 @@
       "localizedDescription": "NeoFreeBird X build for TrollStore.",
       "category": "social",
       "version": "7.5.0-X-12.53",
-      "versionDate": "2026-12-18T02:12:50Z",
+      "versionDate": "2026-12-18T11:00:33Z",
       "versionDescription": "NeoFreeBird 7.5.0 (TrollStore, X 12.53)",
       "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-X-trollstore_7.5.0_12.53.tipa",
-      "size": 307182581,
+      "size": 307183293,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Twitter/v7/assets/Twitter.png",
       "tintColor": "1DA1F2",
       "screenshotURLs": [],
@@ -149,10 +149,10 @@
       "versions": [
         {
           "version": "7.5.0-X-12.53",
-          "date": "2026-12-18T02:12:50Z",
+          "date": "2026-12-18T11:00:33Z",
           "localizedDescription": "NeoFreeBird 7.5.0 (TrollStore, X 12.53)",
           "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-X-trollstore_7.5.0_12.53.tipa",
-          "size": 307182581,
+          "size": 307183293,
           "minOSVersion": "15.0"
         },
         {
@@ -189,10 +189,10 @@
       "localizedDescription": "NeoFreeBird Twitter build for TrollStore.",
       "category": "social",
       "version": "7.5.0-Twitter-12.53",
-      "versionDate": "2026-12-18T02:12:48Z",
+      "versionDate": "2026-12-18T11:00:33Z",
       "versionDescription": "NeoFreeBird 7.5.0 (TrollStore, Twitter 12.53)",
       "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-Twitter-trollstore_7.5.0_12.53.tipa",
-      "size": 307182351,
+      "size": 307183211,
       "iconURL": "https://raw.githubusercontent.com/mrdrvt99/Twitter/v7/assets/Twitter.png",
       "tintColor": "1DA1F2",
       "screenshotURLs": [],
@@ -212,10 +212,10 @@
       "versions": [
         {
           "version": "7.5.0-Twitter-12.53",
-          "date": "2026-12-18T02:12:48Z",
+          "date": "2026-12-18T11:00:33Z",
           "localizedDescription": "NeoFreeBird 7.5.0 (TrollStore, Twitter 12.53)",
           "downloadURL": "https://github.com/mrdrvt99/Twitter/releases/download/v7.5.0/NeoFreeBird-Twitter-trollstore_7.5.0_12.53.tipa",
-          "size": 307182351,
+          "size": 307183211,
           "minOSVersion": "15.0"
         },
         {
