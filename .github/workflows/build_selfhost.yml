@@ -1,4 +1,5 @@
 name: Build Tweak Test
+
 on:
   workflow_dispatch:
     inputs:
@@ -42,6 +43,7 @@ on:
         default: false
         required: false
         type: boolean
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
@@ -99,15 +101,21 @@ jobs:
       - name: Download iOS SDKs
         if: steps.SDK.outputs.cache-hit != 'true'
         run: |
-          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs ios-sdks
-          cd ios-sdks
+          SDK_REPO="$(mktemp -d "$RUNNER_TEMP/ios-sdks.XXXXXX")"
+          trap 'rm -rf "$SDK_REPO"' EXIT
+
+          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs "$SDK_REPO"
+          cd "$SDK_REPO"
+
           git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"
           git checkout
+
           for sdk in "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"; do
             if [[ ! -d "$sdk" ]]; then
               echo "::error::$sdk was not found in xybp888/iOS-SDKs"
               exit 1
             fi
+
             mkdir -p "${THEOS}/sdks"
             mv "$sdk" "${THEOS}/sdks/"
           done
@@ -120,6 +128,7 @@ jobs:
           patch_target() {
             local file="$1"
             local sdk="$2"
+
             if [ -f "$file" ]; then
               echo "Patching TARGET in $file to SDK $sdk"
               sed -i '' "s/iphone:clang:[0-9.]*:/iphone:clang:${sdk}:/g" "$file"
@@ -127,6 +136,7 @@ jobs:
               echo "::warning::Makefile not found: $file"
             fi
           }
+
           patch_target main/deps/zxPluginsInject/upstream/Makefile 26.5
           patch_target main/deps/CallessKit/Makefile "${SDK_VERSION}"
           patch_target main/deps/flex/Makefile "${SDK_VERSION}"
@@ -138,6 +148,7 @@ jobs:
         run: |
           TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
         shell: bash
@@ -166,10 +177,12 @@ jobs:
       - name: Rename DEB to include format
         run: |
           FILE=$(ls -t main/packages/*.deb 2>/dev/null | head -n1)
+
           if [[ -z "$FILE" ]]; then
             echo "::error::No DEB package was produced"
             exit 1
           fi
+
           BASE=$(basename "$FILE")
           mv "$FILE" "main/packages/${BASE%.deb}_${{ matrix.deploy_format }}.deb"
 
@@ -254,15 +267,21 @@ jobs:
       - name: Download iOS SDKs
         if: steps.SDK.outputs.cache-hit != 'true'
         run: |
-          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs ios-sdks
-          cd ios-sdks
+          SDK_REPO="$(mktemp -d "$RUNNER_TEMP/ios-sdks.XXXXXX")"
+          trap 'rm -rf "$SDK_REPO"' EXIT
+
+          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs "$SDK_REPO"
+          cd "$SDK_REPO"
+
           git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"
           git checkout
+
           for sdk in "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"; do
             if [[ ! -d "$sdk" ]]; then
               echo "::error::$sdk was not found in xybp888/iOS-SDKs"
               exit 1
             fi
+
             mkdir -p "${THEOS}/sdks"
             mv "$sdk" "${THEOS}/sdks/"
           done
@@ -275,6 +294,7 @@ jobs:
           patch_target() {
             local file="$1"
             local sdk="$2"
+
             if [ -f "$file" ]; then
               echo "Patching TARGET in $file to SDK $sdk"
               sed -i '' "s/iphone:clang:[0-9.]*:/iphone:clang:${sdk}:/g" "$file"
@@ -282,6 +302,7 @@ jobs:
               echo "::warning::Makefile not found: $file"
             fi
           }
+
           patch_target main/deps/zxPluginsInject/upstream/Makefile 26.5
           patch_target main/deps/CallessKit/Makefile "${SDK_VERSION}"
           patch_target main/deps/flex/Makefile "${SDK_VERSION}"
@@ -293,6 +314,7 @@ jobs:
         run: |
           TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -300,13 +322,17 @@ jobs:
         id: x_version
         run: |
           mkdir -p main/packages main/tmp
+
           wget "$IPA_URL" --no-verbose -O main/packages/com.atebits.Tweetie2.ipa
           unzip -q main/packages/com.atebits.Tweetie2.ipa -d main/tmp
+
           X_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' main/tmp/Payload/Twitter.app/Info.plist)
+
           if [[ -z "$X_VERSION" ]]; then
             echo "::error::Could not read the X app version"
             exit 1
           fi
+
           echo "version=${X_VERSION}" >> "$GITHUB_OUTPUT"
         env:
           IPA_URL: ${{ inputs.decrypted_ipa_url }}
@@ -342,19 +368,24 @@ jobs:
         if: matrix.branding == 'Twitter' || inputs.resource_pack_url != ''
         run: |
           cd "${{ github.workspace }}/main"
+
           IMAGE_FLAG=""
           if [[ -f resource-pack.zip ]]; then IMAGE_FLAG="--resource-pack resource-pack.zip"; fi
+
           BRANDING_FLAG=""
           if [[ "${{ matrix.branding }}" == "Twitter" ]]; then BRANDING_FLAG="--twitter-branding"; fi
+
           ./rebrand.sh $BRANDING_FLAG $IMAGE_FLAG "packages/$(basename "$(ls -t packages/*.ipa | head -n1)")"
 
       - name: Rename IPA
         run: |
           FILE=$(ls -t main/packages/*.ipa 2>/dev/null | head -n1)
+
           if [[ -z "$FILE" ]]; then
             echo "::error::No IPA package was produced"
             exit 1
           fi
+
           mv "$FILE" "main/packages/${{ steps.tweak_info.outputs.name }}-${{ matrix.branding }}-sideloaded_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.ipa"
 
       - name: Pass package name
@@ -388,7 +419,7 @@ jobs:
       fail-fast: false
       matrix:
         branding: ${{ fromJSON(inputs.twitter_branding && '["X","Twitter"]' || '["X"]') }}
-        
+
     steps:
       - name: Hide Sensitive Inputs
         uses: levibostian/action-hide-sensitive-inputs@v1
@@ -438,15 +469,21 @@ jobs:
       - name: Download iOS SDKs
         if: steps.SDK.outputs.cache-hit != 'true'
         run: |
-          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs ios-sdks
-          cd ios-sdks
+          SDK_REPO="$(mktemp -d "$RUNNER_TEMP/ios-sdks.XXXXXX")"
+          trap 'rm -rf "$SDK_REPO"' EXIT
+
+          git clone -n --depth=1 --filter=tree:0 https://github.com/xybp888/iOS-SDKs "$SDK_REPO"
+          cd "$SDK_REPO"
+
           git sparse-checkout set --no-cone "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"
           git checkout
+
           for sdk in "iPhoneOS${SDK_VERSION}.sdk" "iPhoneOS26.5.sdk"; do
             if [[ ! -d "$sdk" ]]; then
               echo "::error::$sdk was not found in xybp888/iOS-SDKs"
               exit 1
             fi
+
             mkdir -p "${THEOS}/sdks"
             mv "$sdk" "${THEOS}/sdks/"
           done
@@ -459,6 +496,7 @@ jobs:
           patch_target() {
             local file="$1"
             local sdk="$2"
+
             if [ -f "$file" ]; then
               echo "Patching TARGET in $file to SDK $sdk"
               sed -i '' "s/iphone:clang:[0-9.]*:/iphone:clang:${sdk}:/g" "$file"
@@ -466,6 +504,7 @@ jobs:
               echo "::warning::Makefile not found: $file"
             fi
           }
+
           patch_target main/deps/zxPluginsInject/upstream/Makefile 26.5
           patch_target main/deps/CallessKit/Makefile "${SDK_VERSION}"
           patch_target main/deps/flex/Makefile "${SDK_VERSION}"
@@ -477,6 +516,7 @@ jobs:
         run: |
           TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -484,13 +524,17 @@ jobs:
         id: x_version
         run: |
           mkdir -p main/packages main/tmp
+
           wget "$IPA_URL" --no-verbose -O main/packages/com.atebits.Tweetie2.ipa
           unzip -q main/packages/com.atebits.Tweetie2.ipa -d main/tmp
+
           X_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' main/tmp/Payload/Twitter.app/Info.plist)
+
           if [[ -z "$X_VERSION" ]]; then
             echo "::error::Could not read the X app version"
             exit 1
           fi
+
           echo "version=${X_VERSION}" >> "$GITHUB_OUTPUT"
         env:
           IPA_URL: ${{ inputs.decrypted_ipa_url }}
@@ -526,19 +570,24 @@ jobs:
         if: matrix.branding == 'Twitter' || inputs.resource_pack_url != ''
         run: |
           cd "${{ github.workspace }}/main"
+
           IMAGE_FLAG=""
           if [[ -f resource-pack.zip ]]; then IMAGE_FLAG="--resource-pack resource-pack.zip"; fi
+
           BRANDING_FLAG=""
           if [[ "${{ matrix.branding }}" == "Twitter" ]]; then BRANDING_FLAG="--twitter-branding"; fi
+
           ./rebrand.sh $BRANDING_FLAG $IMAGE_FLAG "packages/$(basename "$(ls -t packages/*.tipa | head -n1)")"
 
       - name: Rename TIPA
         run: |
           FILE=$(ls -t main/packages/*.tipa 2>/dev/null | head -n1)
+
           if [[ -z "$FILE" ]]; then
             echo "::error::No TIPA package was produced"
             exit 1
           fi
+
           mv "$FILE" "main/packages/${{ steps.tweak_info.outputs.name }}-${{ matrix.branding }}-trollstore_${{ steps.tweak_info.outputs.version }}_${{ steps.x_version.outputs.version }}.tipa"
 
       - name: Pass package name
@@ -585,6 +634,7 @@ jobs:
         run: |
           TWEAK_NAME=$(sed -n 's/^Name: *//p' main/control)
           TWEAK_VERSION=$(awk '/Version:/ {print $2}' main/control)
+
           echo "name=${TWEAK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${TWEAK_VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -598,6 +648,7 @@ jobs:
       - name: Validate release files
         run: |
           find release-files -maxdepth 1 -type f -print
+
           if [[ -z "$(find release-files -maxdepth 1 -type f -print -quit)" ]]; then
             echo "::error::No packages were staged for release"
             exit 1
@@ -609,9 +660,11 @@ jobs:
           TAG: v${{ steps.tweak_info.outputs.version }}
         run: |
           release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .id" | head -n1)
+
           if [[ -z "$release_id" ]]; then
             exit 0
           fi
+
           gh api "repos/$GITHUB_REPOSITORY/releases/$release_id/assets" --paginate --jq '.[] | select(.name | test("\\.(ipa|tipa|deb)$"; "i")) | .id' |
           while read -r asset_id; do
             [[ -z "$asset_id" ]] && continue
@@ -657,7 +710,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add apps.json
+
           if ! git diff --cached --quiet; then
             git commit -m "chore(altstore): update NeoFreeBird source"
             git pull --rebase origin v7
